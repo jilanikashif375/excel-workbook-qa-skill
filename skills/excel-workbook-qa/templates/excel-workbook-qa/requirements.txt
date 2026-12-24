@@ -1,7 +1,0 @@
-dspy
-pandas
-openpyxl
-xlrd
-openai
-python-dotenv
-streamlit

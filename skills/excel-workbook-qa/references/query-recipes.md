@@ -1,62 +1,75 @@
-# Code recipes for Excel Workbook Q&A
+# Query recipes
 
-Run examples from the app project root with its virtual environment active. Deterministic queries need no API key; model-backed DSPy calls do.
+Run Python examples from the app root with dependencies installed. Deterministic
+queries need no API key; DSPy natural-language calls do.
 
-## Inspect a workbook with the bundled helper
+## Load and inspect a workbook
 
-```bash
-python .agents/skills/excel-workbook-qa/scripts/query_workbook.py \
-  ./my-workbook.xlsx --list-tables
+```python
+from app import ExcelTableTools, load_workbook
+
+sheets = load_workbook("./orders.xlsx")
+tools = ExcelTableTools(sheets)
+print(tools.list_tables())
 ```
 
-The output lists exact table identifiers, row counts, and column names. A table identifier looks like `my-workbook.xlsx::Orders`.
+Use the returned exact table identifier and columns in subsequent queries.
+Do not invent a worksheet or header name.
 
-## Query a supplied workbook
-
-Replace the sheet and headers with names from the catalog:
-
-```bash
-python .agents/skills/excel-workbook-qa/scripts/query_workbook.py \
-  ./my-workbook.xlsx \
-  --sheet Orders \
-  --operation mean \
-  --column Amount \
-  --filters '[{"column":"Region","value":"East"},{"column":"Channel","value":"Online"}]'
-```
-
-Other operations are `count`, `distinct`, `sum`, `group_count`, `min_row`, `max_row`, and `rows`. Use `--help` for parameters and limits.
-
-## Run a deterministic query in Python
+## Run a deterministic query
 
 ```python
 import json
 from app import ExcelTableTools, load_workbook
 
-sheets = load_workbook("./my-workbook.xlsx")
+sheets = load_workbook("./orders.xlsx")
 tools = ExcelTableTools(sheets)
-print(tools.list_tables())  # Check the exact names before querying.
-
-raw_result = tools.query_excel(
-    table_name="my-workbook.xlsx::Orders",
-    operation="sum",
+raw = tools.query_excel(
+    table_name="orders.xlsx::Orders",
+    operation="mean",
     column="Amount",
     filters=json.dumps([
-        {"column": "Region", "value": "East"},
-        {"column": "Channel", "value": "Online"},
+        {"column": "Region", "operator": "eq", "value": "East"},
+        {"column": "Channel", "operator": "eq", "value": "Online"},
     ]),
 )
-print(json.dumps(json.loads(raw_result), indent=2))
+result = json.loads(raw)
+print(json.dumps(result, indent=2))
 ```
 
-`query_excel()` validates table names, columns, operations, filters, and limits. It returns JSON with the result and source information.
+Supported operations: `count`, `distinct`, `sum`, `mean`, `group_count`,
+`min_row`, `max_row`, and `rows`. Supported filter operators are `eq`, `ne`,
+`contains`, `gt`, `gte`, `lt`, and `lte`. Validate operations, table names,
+columns, filters, and result limits in the app query API.
 
-## Use in-memory sample data
+## Ask a natural-language question
 
-This isolated example demonstrates the existing query API without needing a workbook file:
+Configure `.env` with `OPENAI_API_KEY` first. Use the request-scoped public
+function rather than repeatedly configuring global DSPy state:
+
+```python
+from app import answer_question, load_workbook
+
+sheets = load_workbook("./orders.xlsx")
+result = answer_question(
+    sheets,
+    "What is the average amount for online orders in the East?",
+)
+print(result.answer)
+for source in result.sources:
+    print(source)
+```
+
+The result should contain source workbook, sheet, and row information. Do not
+claim the model independently verified the result.
+
+## Use in-memory sample data in a test
 
 ```python
 import json
+
 import pandas as pd
+
 from app import ExcelSheet, ExcelTableTools
 
 sheet = ExcelSheet(
@@ -68,29 +81,26 @@ sheet = ExcelSheet(
     source="demo.xlsx",
     sheet="Orders",
 )
-result = ExcelTableTools([sheet]).query_excel(
+raw = ExcelTableTools([sheet]).query_excel(
     table_name="demo.xlsx::Orders",
     operation="mean",
     column="Amount",
-    filters='[{"column":"Region","value":"East"},{"column":"Channel","value":"Online"}]',
+    filters='[{"column":"Region","value":"East"}]',
 )
-print(json.loads(result)["result"])  # 210.0
+assert json.loads(raw)["result"] == 210.0
 ```
 
-The values above are fabricated example input only; never present them as workbook data.
+The rows above are fabricated test input, not workbook evidence.
 
-## Ask a model-backed natural-language question
+## Run the CLI
 
-Set `OPENAI_API_KEY` first. The example uses `answer_question()` so the LM configuration is request-scoped:
+The app CLI reads its configured workbook directory:
 
-```python
-from app import answer_question, load_workbook
-
-sheets = load_workbook("./my-workbook.xlsx")
-result = answer_question(sheets, "What is the average amount for online orders in the East?")
-print(result.answer)
-for source in result.sources:
-    print(source)
+```bash
+python app.py --add "/path/to/orders.xlsx"
+python app.py --question "What is the average order value?"
+python app.py --knowledge-dir ./workbooks --question "Count the orders"
 ```
 
-Do not replace `answer_question()` in Streamlit with per-request `dspy.settings.configure()`.
+Use only flags actually implemented in the target project's `app.py`. The
+specified app also supports an interactive session with `python app.py`.
