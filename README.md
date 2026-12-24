@@ -17,4 +17,6 @@ it does not include the application source or workbook data.
 
 ## Contents
 
-- `skills/excel-workbook-qa/SKILL.md` — operating and development guidance for the app.
+- `skills/excel-workbook-qa/SKILL.md` — end-to-end operating and development guidance.
+- `skills/excel-workbook-qa/scripts/query_workbook.py` — inspect workbook tables and run validated app queries without an API key.
+- `skills/excel-workbook-qa/references/query-recipes.md` — copy/paste Python and CLI recipes, including model-backed Q&A.

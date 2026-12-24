@@ -1,149 +1,99 @@
 ---
 name: excel-workbook-qa
-description: Use this repository's DSPy Excel app to set up, run, ask questions, troubleshoot, test, or change its CLI and Streamlit interface.
+description: Use this repository's DSPy Excel app to set up dependencies, inspect and query workbooks, get model-backed answers, troubleshoot, or change the CLI and Streamlit app.
 ---
 
 # Excel Workbook Q&A App
 
-This skill describes the Python application in the app workspace. It is guidance for an agent, not the application itself: installing it with `npx skills add` does not install Python dependencies, start `app.py`, or host the web app. Work from the application repository, where `app.py` and `requirements.txt` exist.
+This skill is an agent guide and code toolkit for the Python app. It is not the app: `npx skills add` installs agent guidance only. The app code must be present in the workspace.
 
-## 1. Understand the project
+## End-to-end setup
 
-- `app.py` is the single application entry point. It contains workbook loading, safe pandas query tools, DSPy query planning and answer generation, the CLI, and Streamlit UI.
-- `README.md` is the project setup and usage reference.
-- `tests/test_app.py` covers workbook loading, query behavior, DSPy flow, model configuration, and CLI errors.
-- `tests/excel_question_set.json` contains expected workbook query cases.
-- The skills distribution repository contains this skill and its README only; it does not contain `app.py`, the workbook, or application dependencies.
+1. Run commands from the directory containing `app.py`, `requirements.txt`, and `Product-Sales-Region.xlsx`.
+2. Create and activate the Python environment, then install all app dependencies:
 
-## 2. Install the application requirements
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   python -m pip install -r requirements.txt
+   ```
 
-From the app repository root, create and activate a virtual environment, then install the packages listed in `requirements.txt`:
+3. Configure model access in the app root `.env` file or exported environment:
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-```
+   ```dotenv
+   OPENAI_API_KEY=your-key
+   OPENAI_MODEL=gpt-oss-120b
+   OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
+   ```
 
-The requirements provide:
+   `OPENAI_API_KEY` is required only for model-backed questions. The model defaults to `gpt-oss-120b`; `OPENAI_BASE_URL` is optional. `app.py` loads `.env`, and exported variables take precedence. Never commit credentials.
 
-- `dspy` for structured query planning and answer generation.
-- `pandas` for reading worksheets and executing local calculations.
-- `openpyxl` for `.xlsx` and `.xlsm` workbooks; `xlrd` for `.xls`.
-- `openai` for the configured OpenAI-compatible language model.
-- `python-dotenv` for loading the root `.env` file.
-- `streamlit` for the browser interface.
+4. Choose the interface:
 
-`pytest` is used by the tests but is not in `requirements.txt`; install it separately when running tests:
+   - Web: `streamlit run app.py`; upload an `.xlsx`, `.xlsm`, or `.xls`, enter a question, and select **Ask**.
+   - One CLI question: `python app.py --question "How many employees are in China?"`.
+   - Interactive CLI: `python app.py`.
 
-```bash
-python -m pip install pytest
-```
+5. To test changes, install the test-only dependency and run the suite:
 
-## 3. Configure the language model
+   ```bash
+   python -m pip install pytest
+   python -m pytest -q
+   ```
 
-Set `OPENAI_API_KEY` in the app repository's root `.env` file or in the process environment. Optional settings are `OPENAI_MODEL` and `OPENAI_BASE_URL`.
+   `pytest` is not listed in `requirements.txt`; the app requirements themselves are `dspy`, `pandas`, `openpyxl`, `xlrd`, `openai`, `python-dotenv`, and `streamlit`.
 
-```dotenv
-OPENAI_API_KEY=your-key
-OPENAI_MODEL=gpt-oss-120b
-OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
-```
+## Run a query with code
 
-The app loads `.env` from the directory containing `app.py`. Exported environment variables take precedence over values in `.env`. The model defaults to `gpt-oss-120b`; `OPENAI_BASE_URL` is optional. Asking a question requires `OPENAI_API_KEY`; do not commit keys or paste them into logs, tests, or skill files.
-
-## 4. Choose how to run it
-
-### Browser interface
-
-From the app repository root, run:
+The bundled `scripts/query_workbook.py` calls `load_workbook()` and `ExcelTableTools` from the existing `app.py`; it does not reimplement workbook parsing or query logic. Run it from the app root with the app environment active:
 
 ```bash
-streamlit run app.py
+# See exact sheet and column names; no API key required.
+python .agents/skills/excel-workbook-qa/scripts/query_workbook.py \
+  Product-Sales-Region.xlsx --list-tables
+
+# Calculate average TotalPrice for online purchases in the East; no API key required.
+python .agents/skills/excel-workbook-qa/scripts/query_workbook.py \
+  Product-Sales-Region.xlsx \
+  --sheet Sheet1 \
+  --operation mean \
+  --column TotalPrice \
+  --filters '[{"column":"PaymentMethod","value":"Online"},{"column":"Region","value":"East"}]'
 ```
 
-In the browser:
+The second command corresponds to a case in `tests/excel_question_set.json`; it should return a mean of `2728.968658333333` across 60 numeric values. Use the script's `--help` for all operations and options.
 
-1. Upload one `.xlsx`, `.xlsm`, or `.xls` workbook.
-2. Enter a question about its data.
-3. Select **Ask**.
-4. Read the answer and any reported workbook, worksheet, and row-range sources.
+For code to run a model-backed natural-language question or more query examples, read `references/query-recipes.md`. The in-process natural-language API is `answer_question(sheets, question)`; the CLI and Streamlit UI already call the shared pipeline.
 
-The uploaded workbook is read through a temporary file and is not copied into the app's workbook directory. The Streamlit UI requires an uploaded workbook; it does not automatically use the bundled workbook.
+## Understand and answer workbook questions
 
-### Command line
+- `load_workbook()` reads complete worksheets from `.xlsx`, `.xlsm`, and `.xls`. The first row supplies headers; empty sheets are skipped and duplicate column names are rejected.
+- Use `ExcelTableTools.list_tables()` or the query script's `--list-tables` before selecting a sheet or column. Use exact catalog names.
+- `ExcelQueryPlan` selects a supported read-only operation; `ExcelSupportRAG` executes it locally with pandas; `ExcelSupportAnswer` drafts an answer only from the structured result.
+- Map requests to: `count`, `distinct`, `sum`, `mean`, `group_count`, `min_row`, `max_row`, or `rows`. Filters support `eq`, `ne`, `contains`, `gt`, `gte`, `lt`, and `lte`; multiple filters are combined.
+- Numeric operations ignore non-numeric and blank values. Empty matches or no usable numeric values are not a basis for guessing.
+- `distinct` and `group_count` return up to 100 values; `rows` defaults to 20 and is bounded to 1–100. Clearly label truncated lists and samples.
+- Preserve the returned workbook, sheet, and row-range source. Do not claim the model independently verified data.
+- Never execute model-generated Python, SQL, shell commands, or arbitrary code. Use the app's validated tools.
 
-Ask one question using workbooks in the default project directory:
+## CLI workbook management
+
+The CLI loads supported workbooks from the project directory by default. Choose another directory with `--knowledge-dir`. To add a workbook without asking a question:
 
 ```bash
-python app.py --question "How many employees are in China?"
+python app.py --knowledge-dir ./support-files --add "/path/to/workbook.xlsx"
 ```
 
-Start an interactive question session:
+`--add` validates and copies the workbook, does not require an API key on its own, and refuses to overwrite an existing file with the same name. The Streamlit UI is different: users upload a workbook for that question, it is read through a temporary file, and it is not copied into the CLI knowledge directory.
 
-```bash
-python app.py
-```
+## Change and troubleshoot the app
 
-Use another workbook directory:
+- `app.py` is the single source for the CLI, Streamlit UI, workbook loading, DSPy configuration, and query logic. Do not create a duplicate backend.
+- The CLI calls `configure_lm()` once for its process. Streamlit questions must go through `answer_question()`, which scopes the LM with `dspy.context()`. Do not call `dspy.settings.configure()` on every Streamlit submission; DSPy settings are thread-owned.
+- Keep uploaded workbooks unmodified. Keep errors visible for missing API keys, unsupported/corrupt workbooks, duplicate headers, empty workbooks, and provider failures; never return fabricated success-shaped answers.
+- For query changes, use `tests/test_app.py` and `tests/excel_question_set.json` as regression references. Avoid tests that call a live model; local query tests use pandas and DSPy dummy models.
+- If imports fail, activate the intended `.venv` and install `requirements.txt`. If workbook loading fails, check the extension, file integrity, headers, and whether any worksheet has data. If a model call fails, check the key, model name, and optional base URL.
 
-```bash
-python app.py --knowledge-dir ./support-files --question "What is the average order value?"
-```
+## Skill distribution is separate
 
-Add a workbook to the selected directory:
-
-```bash
-python app.py --add "/path/to/workbook.xlsx"
-```
-
-The default CLI workbook directory is the project directory. The CLI loads supported workbooks from that directory at startup. `--add` copies and validates a workbook and can run without an API key when no question is requested. It refuses to overwrite a file with the same name.
-
-## 5. Work with workbook data accurately
-
-- Supported extensions are `.xlsx`, `.xlsm`, and `.xls`. The first row is used for column headers. Empty worksheets are skipped; duplicate column names are rejected.
-- Use the exact table and column names from `ExcelTableTools.list_tables()`. Do not invent sheet names, headers, or values.
-- `ExcelQueryPlan` chooses a supported read-only operation. `ExcelSupportRAG` executes it locally against the worksheet with pandas; `ExcelSupportAnswer` drafts an answer from the returned structured evidence.
-- Map user requests to the existing operations:
-
-  | Request | Operation |
-  |---|---|
-  | Count matching rows | `count` |
-  | Average | `mean` |
-  | Total | `sum` |
-  | Unique values | `distinct` |
-  | Counts by category | `group_count` |
-  | Full row at a numeric minimum/maximum | `min_row` / `max_row` |
-  | Small record sample | `rows` |
-
-- Supported filters are `eq`, `ne`, `contains`, `gt`, `gte`, `lt`, and `lte`. Multiple filters are combined. Text equality and literal contains checks are case-insensitive. Numeric comparisons coerce values to numbers.
-- Numeric aggregates and extrema ignore non-numeric and blank cells. If no rows match or no usable numeric values remain, report that rather than guessing.
-- `distinct` and `group_count` return up to 100 values. `rows` defaults to 20 rows and is bounded to 1–100.
-- Report the returned sources. Distinguish complete aggregate results from limited samples or truncated value lists. Do not claim the model independently verified data; the local structured query is the evidence.
-- Never execute model-generated Python, SQL, shell commands, or arbitrary code. Use only the validated query operations in `ExcelTableTools`.
-
-## 6. Preserve DSPy and Streamlit behavior
-
-- The CLI calls `configure_lm()` to configure DSPy settings for its process.
-- Streamlit must call `answer_question()`, which scopes its LM with `dspy.context()`. Do not call `dspy.settings.configure()` on each Streamlit submission: settings are thread-owned, and reconfiguration on later reruns can fail.
-- Preserve the shared `app.py` backend rather than creating duplicate query or model logic in another Streamlit module.
-- Keep uploaded workbooks unchanged and preserve the existing no-silent-overwrite behavior.
-- Keep errors visible for missing API configuration, unsupported or invalid workbooks, empty workbooks, and language-model failures. Do not hide them behind empty or fabricated answers.
-
-## 7. Test changes end to end
-
-Before changing behavior, read the relevant section of `app.py`, its tests, and `README.md`. Add focused regression coverage in `tests/test_app.py`; use `tests/excel_question_set.json` for the expected workbook query cases.
-
-Run the test suite from the app root with the app environment active:
-
-```bash
-python -m pytest -q
-```
-
-The current tests exercise local workbook and query behavior and do not require a live model API key. Preserve both the CLI and Streamlit workflows when changing shared code.
-
-## 8. Keep skill use and app hosting separate
-
-- `npx skills add jilanikashif375/excel-workbook-qa-skill --skill excel-workbook-qa --agent github-copilot` installs agent guidance; it does not launch or deploy this app.
-- Run the app separately with `streamlit run app.py`.
-- Hosting the skill repository on GitHub or listing it on skills.sh does not host the Python app. Deploy the application separately if it needs a public web URL, and configure its API key using the hosting provider's secret settings.
+`npx skills add jilanikashif375/excel-workbook-qa-skill --skill excel-workbook-qa --agent github-copilot` installs this skill bundle. It does not install app dependencies, execute a query, start Streamlit, or deploy the Python application. Run `streamlit run app.py` separately; deploy the app separately if it needs a public web URL.
