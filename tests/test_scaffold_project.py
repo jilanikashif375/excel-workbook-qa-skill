@@ -29,6 +29,7 @@ def test_scaffold_copies_complete_app_without_workbook(tmp_path: Path) -> None:
     assert (target / "requirements.txt").is_file()
     assert (target / ".env.example").is_file()
     assert (target / "tests" / "test_app.py").is_file()
+    assert (target / "tests" / "conftest.py").is_file()
     assert not list(target.glob("*.xlsx"))
     assert "Next:" in result.stdout
 
